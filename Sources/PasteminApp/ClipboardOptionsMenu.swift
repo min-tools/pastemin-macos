@@ -379,14 +379,14 @@ private struct OptionsActionRow: View {
                             in: Capsule()
                         )
                 }
-                // Filter activation is independent of the highlighted menu row.
+                if let shortcut {
+                    Text(shortcut).foregroundStyle(.secondary)
+                }
+                // All active filters share the trailing checkmark position.
                 if isOn {
                     Image(systemName: "checkmark")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
-                }
-                if let shortcut {
-                    Text(shortcut).foregroundStyle(.secondary)
                 }
             }
             // Highlight the full row while keeping its label and status colors.
