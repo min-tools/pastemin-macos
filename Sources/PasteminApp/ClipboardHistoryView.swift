@@ -9,11 +9,6 @@ private enum HistoryScrollCoordinateSpace {
     static let name = "ClipboardHistoryScroll"
 }
 
-private struct HistoryTopPositionKey: PreferenceKey {
-    static var defaultValue = CGFloat.infinity
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 private struct HistoryBottomPositionKey: PreferenceKey {
     static var defaultValue = CGFloat.infinity
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -496,16 +491,6 @@ struct ClipboardHistoryView: View {
                             .frame(height: 0)
                             .id(HistoryScrollAnchor.top)
 
-                        if model.visibleStartIndex > 0 {
-                            GeometryReader { geometry in
-                                Color.clear.preference(
-                                    key: HistoryTopPositionKey.self,
-                                    value: geometry.frame(in: .named(HistoryScrollCoordinateSpace.name)).minY
-                                )
-                            }
-                            .frame(height: 1)
-                        }
-
                         LazyVStack(spacing: 5) {
                             ForEach(model.displayedItems) { record in
                                 ClipboardRow(
@@ -530,7 +515,7 @@ struct ClipboardHistoryView: View {
                         }
                         .padding(12)
 
-                        if model.visibleEndIndex < model.filteredItems.count {
+                        if model.displayedItems.count < model.filteredItems.count {
                             GeometryReader { geometry in
                                 Color.clear.preference(
                                     key: HistoryBottomPositionKey.self,
@@ -549,14 +534,6 @@ struct ClipboardHistoryView: View {
                     // Defer mutation until SwiftUI finishes the current geometry pass.
                     DispatchQueue.main.async {
                         model.loadMoreIfNeeded(afterDisplaying: last.id)
-                    }
-                }
-                .onPreferenceChange(HistoryTopPositionKey.self) { position in
-                    guard position.isFinite,
-                          position >= -220,
-                          let first = model.displayedItems.first else { return }
-                    DispatchQueue.main.async {
-                        model.loadPreviousIfNeeded(beforeDisplaying: first.id)
                     }
                 }
                 .onChange(of: model.keyboardSelectionRequest) {

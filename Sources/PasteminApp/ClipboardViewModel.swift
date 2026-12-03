@@ -5,8 +5,7 @@ import Foundation
 final class ClipboardViewModel: ObservableObject {
     private(set) var query = ""
     @Published var selectedID: UUID?
-    @Published private(set) var visibleStartIndex: Int
-    @Published private(set) var visibleEndIndex: Int
+    @Published private var loadedItemCount = pageSize
     @Published private(set) var scrollToTopRequest = 0
     @Published private(set) var keyboardSelectionRequest = 0
     @Published private(set) var filteredItems: [ClipboardRecord]
@@ -17,22 +16,21 @@ final class ClipboardViewModel: ObservableObject {
 
     let store: ClipboardHistoryStore
     var onChoose: (() -> Void)?
-    private let pageSize = 50
+    private static let pageSize = 50
     private let searchDebounceNanoseconds: UInt64 = 35_000_000
     private var itemLimit: Int?
     private var pointerSelectionEnabled = false
     private var searchTask: Task<Void, Never>?
     private var searchGeneration = 0
     private var completedSearchNeedle: String?
-    private var completedSearchItems: [ClipboardRecord]?
+    // True from a history change until the repeated search replaces the old results.
+    private var searchNeedsRefresh = false
 
     init(store: ClipboardHistoryStore, itemLimit: Int? = nil) {
         self.store = store
         self.itemLimit = itemLimit
-        let initialItems = Self.accessibleItems(in: store, limit: itemLimit)
+        let initialItems = ClipboardHistoryScope(limit: itemLimit).items(in: store.items)
         filteredItems = initialItems
-        visibleStartIndex = 0
-        visibleEndIndex = min(50, initialItems.count)
         selectedID = initialItems.first?.id
     }
 
@@ -42,15 +40,28 @@ final class ClipboardViewModel: ObservableObject {
         return store.items.first { $0.id == selectedID }
     }
 
+    /// Resolve the displayed selection against the current allowance before acting on it.
+    private var actionableSelection: ClipboardRecord? {
+        guard let selectedID, let displayed = filteredItems.first(where: { $0.id == selectedID }),
+              let current = accessibleItems.first(where: { $0.id == selectedID }) else { return nil }
+        let needle = normalizedQuery
+        if !needle.isEmpty {
+            // A recapture can change a matching source before the view observes it.
+            guard !searchNeedsRefresh, completedSearchNeedle?.utf8.elementsEqual(needle.utf8) == true,
+                  displayed == current else { return nil }
+        }
+        return current
+    }
+
     var displayedItems: ArraySlice<ClipboardRecord> {
-        filteredItems[visibleStartIndex..<visibleEndIndex]
+        filteredItems.prefix(loadedItemCount)
     }
 
     func prepareForPresentation() {
         pointerSelectionEnabled = false
         reconcileSelection()
         // Default every opening to one newest-first batch and a deterministic top anchor.
-        resetVisibleWindow()
+        resetPagination()
         selectedID = filteredItems.first?.id
         scrollToTopRequest &+= 1
     }
@@ -63,8 +74,8 @@ final class ClipboardViewModel: ObservableObject {
         queryDidChange()
     }
 
-    /// queryDidChange() keeps current results visible during the latest search.
-    private func queryDidChange() {
+    /// Keep current results visible during a search and retain the browsing position on refresh.
+    private func queryDidChange(preservingPosition: Bool = false) {
         searchTask?.cancel()
         searchGeneration &+= 1
         let requestedSearchGeneration = searchGeneration
@@ -72,14 +83,12 @@ final class ClipboardViewModel: ObservableObject {
         guard !needle.isEmpty else {
             clearCompletedSearch()
             filteredItems = accessibleItems
-            resetVisibleWindow()
+            resetPagination()
             reconcileSelection()
             scrollToTopRequest &+= 1
             return
         }
 
-        let candidates = searchCandidates(for: needle)
-        let storeGeneration = store.itemsGeneration
         let debounceNanoseconds = searchDebounceNanoseconds
         searchTask = Task { [weak self] in
             // Coalesce rapid keystrokes while keeping the current list stable.
@@ -88,23 +97,29 @@ final class ClipboardViewModel: ObservableObject {
                   !Task.isCancelled,
                   self.searchGeneration == requestedSearchGeneration,
                   self.normalizedQuery == needle else { return }
-            let result = try? await self.store.search(matching: needle, among: candidates, useRegex: self.usesRegex)
+            // Localized matching can gain results as characters are added (e.g. ss matches ß).
+            let storeGeneration = self.store.itemsGeneration
+            let result = try? await self.store.search(matching: needle, useRegex: self.usesRegex, scope: self.scope)
             guard !Task.isCancelled,
                   self.searchGeneration == requestedSearchGeneration,
                   self.normalizedQuery == needle else { return }
             // Restart if history changed while the actor searched its snapshot.
             guard self.store.itemsGeneration == storeGeneration else {
-                self.queryDidChange()
+                self.queryDidChange(preservingPosition: preservingPosition)
                 return
             }
             let matches = result ?? []
             self.hasInvalidRegex = result == nil
             self.completedSearchNeedle = needle
-            self.completedSearchItems = matches
+            self.searchNeedsRefresh = false
             self.filteredItems = matches
-            self.resetVisibleWindow()
-            self.selectedID = matches.first?.id
-            self.scrollToTopRequest &+= 1
+            if preservingPosition {
+                self.reconcileSelection(keepingRowLoaded: true)
+            } else {
+                self.resetPagination()
+                self.selectedID = matches.first?.id
+                self.scrollToTopRequest &+= 1
+            }
         }
     }
 
@@ -116,28 +131,29 @@ final class ClipboardViewModel: ObservableObject {
         guard !query.isEmpty else { return }
         query = ""
         filteredItems = accessibleItems
-        resetVisibleWindow()
+        resetPagination()
         selectedID = filteredItems.first?.id
         scrollToTopRequest &+= 1
     }
 
     /// storeDidChange() refreshes results after the history changes.
     func storeDidChange() {
-        clearCompletedSearch()
         // Repeat an active search against the new history snapshot.
         if !normalizedQuery.isEmpty {
             // Remove inaccessible results immediately, before the new search completes.
             let current = Dictionary(uniqueKeysWithValues: accessibleItems.map { ($0.id, $0) })
             filteredItems = filteredItems.compactMap { current[$0.id] }
-            clampVisibleWindow()
             reconcileSelection()
-            queryDidChange()
+            // Block actions on the old results. The store's generation cannot do this:
+            // it also advances when a change leaves the items equal, and no refresh follows.
+            searchNeedsRefresh = true
+            // Only a completed search for this query has a position worth keeping.
+            queryDidChange(preservingPosition: completedSearchNeedle?.utf8.elementsEqual(normalizedQuery.utf8) == true)
             return
         }
         // Without a query, refresh browsing within the current filters.
         filteredItems = accessibleItems
-        clampVisibleWindow()
-        reconcileSelection()
+        reconcileSelection(keepingRowLoaded: true)
     }
 
     /// updateItemLimit(_:) applies the required value; nil restores all items.
@@ -148,7 +164,7 @@ final class ClipboardViewModel: ObservableObject {
         clearCompletedSearch()
         query = ""
         filteredItems = accessibleItems
-        resetVisibleWindow()
+        resetPagination()
         selectedID = filteredItems.first?.id
         scrollToTopRequest &+= 1
     }
@@ -179,7 +195,7 @@ final class ClipboardViewModel: ObservableObject {
     private func filtersDidChange() {
         clearCompletedSearch()
         filteredItems = accessibleItems
-        resetVisibleWindow()
+        resetPagination()
         selectedID = filteredItems.first?.id
         queryDidChange()
         scrollToTopRequest &+= 1
@@ -200,8 +216,7 @@ final class ClipboardViewModel: ObservableObject {
     // results.
     func toggleSelectedStar() {
         // Ignore stale search results and items outside the current allowance.
-        guard searchResultsAreCurrent, let selectedItem,
-              accessibleItems.contains(where: { $0.id == selectedItem.id }) else { return }
+        guard let selectedItem = actionableSelection else { return }
         store.setStarred(selectedItem, starred: !selectedItem.isStarred, limit: starLimit)
         storeDidChange()
     }
@@ -214,29 +229,23 @@ final class ClipboardViewModel: ObservableObject {
         storeDidChange()
     }
 
+    /// loadMoreIfNeeded(afterDisplaying:) appends a page once one of the last five rows appears.
     func loadMoreIfNeeded(afterDisplaying id: UUID) {
-        let visible = displayedItems
-        guard visibleEndIndex < filteredItems.count else { return }
-        // Prefetch the next batch when any of the final five visible records appears.
-        let threshold = visible.suffix(min(5, visible.count))
-        guard threshold.contains(where: { $0.id == id }) else { return }
-        visibleEndIndex = min(visibleEndIndex + pageSize, filteredItems.count)
-        visibleStartIndex = max(0, visibleEndIndex - maximumVisibleItemCount)
+        guard loadedItemCount < filteredItems.count,
+              displayedItems.suffix(5).contains(where: { $0.id == id }) else { return }
+        // Keep earlier rows in place when extending the lazy stack.
+        loadedItemCount += Self.pageSize
     }
 
-    func loadPreviousIfNeeded(beforeDisplaying id: UUID) {
-        let visible = displayedItems
-        guard visibleStartIndex > 0 else { return }
-        // Restore the preceding batch when the user returns to the first five visible records.
-        let threshold = visible.prefix(min(5, visible.count))
-        guard threshold.contains(where: { $0.id == id }) else { return }
-        visibleStartIndex = max(0, visibleStartIndex - pageSize)
-        visibleEndIndex = min(filteredItems.count, visibleStartIndex + maximumVisibleItemCount)
-    }
-
-    func reconcileSelection() {
-        if let selectedID, filteredItems.contains(where: { $0.id == selectedID }) { return }
-        selectedID = filteredItems.first?.id
+    /// reconcileSelection([keepingRowLoaded = false]) keeps a selection that still exists, or
+    /// selects the first row. It can also load the pages up to the selected row.
+    func reconcileSelection(keepingRowLoaded: Bool = false) {
+        guard let selectedID, let index = filteredItems.firstIndex(where: { $0.id == selectedID }) else {
+            selectedID = filteredItems.first?.id
+            return
+        }
+        // New copies can push the selected row past the last loaded page.
+        if keepingRowLoaded { loadPage(containing: index) }
     }
 
     func select(_ id: UUID) {
@@ -261,37 +270,29 @@ final class ClipboardViewModel: ObservableObject {
         guard !records.isEmpty else { selectedID = nil; return }
         let current = selectedID.flatMap { id in records.firstIndex { $0.id == id } } ?? 0
         let target = min(max(current + offset, 0), records.count - 1)
-        // Keyboard navigation shifts the same bounded window used by scrolling.
-        ensureVisible(target)
+        // Include the destination before the view scrolls to it.
+        loadPage(containing: target)
         selectedID = records[target].id
         keyboardSelectionRequest &+= 1
     }
 
-    /// chooseSelected() restores the current valid selection to the pasteboard.
-    func chooseSelected() {
+    /// chooseSelected([to:]) restores the selection to the given pasteboard or the system clipboard.
+    func chooseSelected(to pasteboard: NSPasteboard = .general) {
         // Never paste a selection from an old query or history snapshot.
-        guard searchResultsAreCurrent,
-              let selectedItem,
-              accessibleItems.contains(where: { $0.id == selectedItem.id }),
-              store.items.contains(where: { $0.id == selectedItem.id }),
-              store.restore(selectedItem) else { return }
+        guard let selectedItem = actionableSelection,
+              store.restore(selectedItem, to: pasteboard) else { return }
         onChoose?()
     }
 
     /// deleteSelected() removes the current valid selection from history.
     func deleteSelected() {
         // Never delete a selection from an old query or history snapshot.
-        guard searchResultsAreCurrent,
-              let selectedItem,
-              accessibleItems.contains(where: { $0.id == selectedItem.id }),
-              store.items.contains(where: { $0.id == selectedItem.id }) else { return }
+        guard let selectedItem = actionableSelection else { return }
         // Metadata can change without changing identity; locate by ID.
         let records = filteredItems
         let index = records.firstIndex(where: { $0.id == selectedItem.id }) ?? 0
         store.delete(selectedItem)
         filteredItems.removeAll { $0.id == selectedItem.id }
-        completedSearchItems?.removeAll { $0.id == selectedItem.id }
-        clampVisibleWindow()
         // Select the next row, or the previous one when deleting the last row.
         let remaining = filteredItems
         selectedID = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)].id
@@ -307,93 +308,34 @@ final class ClipboardViewModel: ObservableObject {
         }
     }
 
-    private var maximumVisibleItemCount: Int {
-        pageSize * 3
+    // The allowance and filters shared by browsing and searching.
+    private var scope: ClipboardHistoryScope {
+        ClipboardHistoryScope(limit: itemLimit, starredOnly: showsStarredOnly, taggedOnly: showsTaggedOnly)
     }
 
-    // Apply the allowance before filters so filtering cannot expose hidden
-    // items.
     private var accessibleItems: [ClipboardRecord] {
-        let items = Self.accessibleItems(in: store, limit: itemLimit)
-        return items.filter { item in
-            (!showsStarredOnly || item.isStarred)
-                && (!showsTaggedOnly || !item.tagNames.isEmpty)
-        }
+        scope.items(in: store.items)
     }
 
     private var normalizedQuery: String {
         usesRegex ? query : query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// True when visible results match the current normalized query.
-    private var searchResultsAreCurrent: Bool {
-        let needle = normalizedQuery
-        return needle.isEmpty || completedSearchNeedle?.utf8.elementsEqual(needle.utf8) == true
-    }
-
-    /// searchCandidates(for:) narrows a required query from compatible results.
-    private func searchCandidates(for needle: String) -> [ClipboardRecord] {
-        // Appending to a regex can introduce alternatives and additional matches.
-        guard !usesRegex, let completedSearchNeedle,
-              needle.hasPrefix(completedSearchNeedle),
-              let completedSearchItems else { return accessibleItems }
-        // Extending a completed query can only narrow its matches.
-        return completedSearchItems
-    }
-
     /// clearCompletedSearch() invalidates the completed query and its results.
     private func clearCompletedSearch() {
         hasInvalidRegex = false
         completedSearchNeedle = nil
-        completedSearchItems = nil
+        searchNeedsRefresh = false
     }
 
-    // accessibleItems(store, limit): Choose the allowed stars and recent items.
-    // Both arguments are required; a nil limit grants access to all history.
-    private static func accessibleItems(
-        in store: ClipboardHistoryStore,
-        limit: Int?
-    ) -> [ClipboardRecord] {
-        guard let limit else { return store.items }
-        // Keep the three most recently starred items stable as new copies arrive.
-        let stars = store.items.filter(\.isStarred).sorted {
-            $0.starredAt! > $1.starredAt!
-        }.prefix(min(3, limit))
-        // Fill unused star slots with unstarred history, within the same total.
-        let recent = store.items.lazy.filter { !$0.isStarred }.prefix(limit - stars.count)
-        let ids = Set(stars.map(\.id) + recent.map(\.id))
-        // Browsing remains newest first; relevance ranking is used only for searches.
-        return store.items.filter { ids.contains($0.id) }
+    /// resetPagination() returns to the first page of rows.
+    private func resetPagination() {
+        loadedItemCount = Self.pageSize
     }
 
-    private func resetVisibleWindow() {
-        visibleStartIndex = 0
-        visibleEndIndex = min(pageSize, filteredItems.count)
+    /// loadPage(containing:) loads whole pages up to the required row. It never unloads rows.
+    private func loadPage(containing index: Int) {
+        guard index >= loadedItemCount else { return }
+        loadedItemCount = (index / Self.pageSize + 1) * Self.pageSize
     }
-
-    private func clampVisibleWindow() {
-        guard !filteredItems.isEmpty else {
-            visibleStartIndex = 0
-            visibleEndIndex = 0
-            return
-        }
-        if visibleStartIndex >= filteredItems.count {
-            visibleStartIndex = max(0, filteredItems.count - min(pageSize, maximumVisibleItemCount))
-        }
-        visibleEndIndex = min(max(visibleEndIndex, visibleStartIndex), filteredItems.count)
-        if visibleEndIndex == visibleStartIndex {
-            visibleEndIndex = min(filteredItems.count, visibleStartIndex + pageSize)
-        }
-    }
-
-    private func ensureVisible(_ index: Int) {
-        if index < visibleStartIndex {
-            visibleStartIndex = max(0, index - pageSize + 1)
-            visibleEndIndex = min(filteredItems.count, visibleStartIndex + maximumVisibleItemCount)
-        } else if index >= visibleEndIndex {
-            visibleEndIndex = min(filteredItems.count, max(index + 1, visibleEndIndex + pageSize))
-            visibleStartIndex = max(0, visibleEndIndex - maximumVisibleItemCount)
-        }
-    }
-
 }

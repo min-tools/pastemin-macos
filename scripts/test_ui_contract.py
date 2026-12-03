@@ -71,11 +71,10 @@ assert 'selection.rows = rows' in options and 'selection.activate = { row in' in
 assert '.onHover { hovering in selection.hover(row, hovering) }' in options
 
 # Histories render in fixed 50-item batches and expired access is a reversible view limit.
-assert 'private let pageSize = 50' in view_model
 assert 'private let searchDebounceNanoseconds: UInt64 = 35_000_000' in view_model
 assert 'private var itemLimit: Int?' in view_model
 assert 'func updateItemLimit(_ newValue: Int?)' in view_model
-assert 'search(matching: needle, among: candidates, useRegex: self.usesRegex)' in view_model
+assert 'search(matching: needle, useRegex: self.usesRegex, scope: self.scope)' in view_model
 assert 'private(set) var query = ""' in view_model
 assert 'func updateQuery(_ newValue: String)' in view_model
 assert '.onChange(of: model.query)' not in view
@@ -87,9 +86,6 @@ assert store.count('searchEngine = ClipboardSearchEngine()') >= 3
 assert 'private(set) var itemsGeneration = 0' in store
 assert 'imageCache.object(forKey: cacheKey)' in store
 assert 'imageCache.setObject(image, forKey: cacheKey, cost: imageCacheCost(for: data))' in store
-assert 'private var searchResultsAreCurrent: Bool' in view_model
-assert view_model.count('guard searchResultsAreCurrent') == 3
-assert view_model.count('store.items.contains(where:') == 2
 assert 'self.store.itemsGeneration == storeGeneration' in view_model
 assert 'viewModel.updateItemLimit(proStore.hasFullAccess ? nil : 5)' in controller
 # Filters share click and keyboard actions and expose active state as removable
@@ -100,7 +96,6 @@ assert 'action: dismissThen(model.toggleTaggedFilter)' in options
 assert 'remove: model.toggleStarredFilter' in view and 'remove: model.toggleTaggedFilter' in view
 assert 'remove: model.toggleRegexSearch' in view
 assert 'Menu {' not in view and 'selectTag' not in view_model
-assert '(!showsTaggedOnly || !item.tagNames.isEmpty)' in view_model
 # Metadata edits retain their original target, and clearing makes stars opt-in.
 assert 'toggleStar: toggleSelectedStar' in view and 'editTags: editSelectedTags' in view
 assert 'model.updateTags(for: record.id, input: field.stringValue)' in view

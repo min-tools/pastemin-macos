@@ -75,15 +75,14 @@ enum PaginationTest {
             "Keyboard navigation requests selection scrolling"
         )
 
-        let slidingModel = ClipboardViewModel(store: store)
+        let browsing = ClipboardViewModel(store: store)
         for _ in 0..<8 {
-            slidingModel.loadMoreIfNeeded(afterDisplaying: slidingModel.displayedItems.last!.id)
+            let loaded = browsing.displayedItems
+            browsing.loadMoreIfNeeded(afterDisplaying: loaded.last!.id)
+            check(browsing.displayedItems.count == loaded.count + 50, "Append one page at a time")
+            check(browsing.displayedItems.starts(with: loaded, by: { $0.id == $1.id }),
+                  "Appending a page must keep earlier rows in place")
         }
-        check(slidingModel.displayedItems.count <= 150, "Rendered history stays within three batches")
-        check(slidingModel.visibleStartIndex > 0, "Older rendering drops rows from the opposite edge")
-        let previousStart = slidingModel.visibleStartIndex
-        slidingModel.loadPreviousIfNeeded(beforeDisplaying: slidingModel.displayedItems.first!.id)
-        check(slidingModel.visibleStartIndex < previousStart, "Scrolling back restores the preceding batch")
 
         let scrollRequest = model.scrollToTopRequest
         model.prepareForPresentation()
@@ -133,13 +132,34 @@ enum PaginationTest {
         await model.waitForSearchCompletion()
         check(model.filteredItems.isEmpty, "An extended query narrows completed results")
 
-        // Search results use the same bounded rendering window as full history.
+        // A background capture must preserve the loaded pages and the selected result.
         model.updateQuery("Item")
         await model.waitForSearchCompletion()
         for _ in 0..<8 {
             model.loadMoreIfNeeded(afterDisplaying: model.displayedItems.last!.id)
         }
-        check(model.displayedItems.count <= 150, "Search results use the same sliding window")
+        check(model.displayedItems.count == 450, "Search results load in the same batches as history")
+        let kept = model.displayedItems[model.displayedItems.endIndex - 12].id
+        model.select(kept)
+        let currentTop = model.scrollToTopRequest
+        let unrelated = NSPasteboardItem()
+        unrelated.setString("Unrelated capture", forType: .string)
+        check(store.capture([unrelated], sourceAppName: nil) == 1, "Capture during search")
+        model.storeDidChange()
+        await model.waitForSearchCompletion()
+        check(model.selectedID == kept && model.displayedItems.contains { $0.id == kept },
+              "A history refresh must keep the selected search result in the loaded range")
+        check(model.scrollToTopRequest == currentTop, "Refreshing the same search must keep the scroll position")
+        // A new match can move the last loaded result across a page boundary.
+        let lastLoaded = model.displayedItems.last!.id
+        model.select(lastLoaded)
+        let matching = NSPasteboardItem()
+        matching.setString("Item captured during search", forType: .string)
+        check(store.capture([matching], sourceAppName: nil) == 1, "Capture another match")
+        model.storeDidChange()
+        await model.waitForSearchCompletion()
+        check(model.selectedID == lastLoaded && model.displayedItems.contains { $0.id == lastLoaded },
+              "A new match pushed the selection outside the loaded rows")
         model.resetSearch()
         check(model.query.isEmpty && model.displayedItems.count == 50, "Dismissal resets search state")
 

@@ -99,6 +99,18 @@ import Foundation
         precondition(matches.map(\.id) == [exactTag.id, partialTag.id, starredText.id, textMatch.id])
         precondition(searchStore.record(exactTag, contains: "ITEM"))
 
+        // An extra character can complete a localized match that its prefix missed.
+        let street = record(8, tags: ["Straße"])
+        let unicodeStore = try history(root.appendingPathComponent("unicode"), records: [street])
+        let typed = ClipboardViewModel(store: unicodeStore)
+        typed.updateQuery("Stras")
+        await typed.waitForSearchCompletion()
+        typed.updateQuery("Strass")
+        await typed.waitForSearchCompletion()
+        let pasted = try await unicodeStore.search(matching: "Strass")
+        precondition(pasted.map(\.id) == [street.id] && typed.filteredItems == pasted,
+                     "Typing and pasting must agree on localized matches")
+
         // Changing modes and extending an alternative must search all eligible items again.
         let regex = ClipboardViewModel(store: searchStore)
         regex.updateQuery("i.em")

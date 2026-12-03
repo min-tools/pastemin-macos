@@ -16,6 +16,11 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) {
 }
 
 @MainActor
+func descendants(_ view: NSView) -> [NSView] {
+    [view] + view.subviews.flatMap(descendants)
+}
+
+@MainActor
 final class OrderedWindowRecorder: NSObject {
     var windows: [NSWindow] = []
 
@@ -69,11 +74,6 @@ final class TagsEditorDriver: NSObject {
             // action.
             button.performClick(nil)
         }
-    }
-
-    // descendants(view): Inspect only controls belonging to the fixture's modal window.
-    private func descendants(_ view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap(descendants)
     }
 }
 
@@ -142,14 +142,16 @@ enum PanelPresentationTest {
             clearHistory: {}
         )
         let panel = ClipboardPanel(rootView: history)
+        panel.deleteSelection = model.deleteSelected
         panel.toggleStarSelection = history.toggleSelectedStar
         panel.editTagsSelection = history.editSelectedTags
         panel.toggleRegexSearch = model.toggleRegexSearch
 
         // The focused editor test uses application routing. Modal fixtures target
         // the panel directly while AppKit restores its key window between dialogs.
-        func sendShortcut(_ key: String, code: UInt16, repeated: Bool = false, throughApp: Bool = false) {
-            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+        func sendShortcut(_ key: String, code: UInt16, modifiers: NSEvent.ModifierFlags = .command,
+                          repeated: Bool = false, throughApp: Bool = false) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
                 timestamp: 0, windowNumber: panel.windowNumber, context: nil,
                 characters: key, charactersIgnoringModifiers: key,
                 isARepeat: repeated, keyCode: code)!
@@ -410,8 +412,98 @@ enum PanelPresentationTest {
         guard let reopened = panel.childWindows?.first as? ClipboardOptionsPanel else { fatalError("Menu did not reopen") }
         menuKey(reopened, "r", 15, .command)
         waitUntil("Command-R did not work inside options") { !model.usesRegex && !reopened.isVisible }
-        panel.orderOut(nil)
         samplingTimer.invalidate()
+        // Scroll the actual clip view through several batch boundaries in both directions.
+        let rows = (0..<360).map { index in
+            let row = NSPasteboardItem()
+            row.setString("Scroll row \(index)", forType: .string)
+            return row
+        }
+        check(store.capture(rows, sourceAppName: nil) == rows.count, "Load scroll fixtures")
+        model.updateQuery("Scroll row")
+        waitForSearchResults()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+        guard let list = descendants(panel.contentView!).compactMap({ $0 as? NSScrollView }).first(where: {
+            ($0.documentView?.bounds.height ?? 0) > 1500
+        }), let document = list.documentView else { fatalError("Missing history list") }
+        let clip = list.contentView
+        // Single-line fixtures have uniform height. Allow a row of rounding at the insets.
+        func middleRow() -> Int {
+            let pitch = (document.bounds.height - 20) / CGFloat(model.displayedItems.count)
+            let first = model.filteredItems.firstIndex { $0.id == model.displayedItems.first?.id }!
+            return first + Int((clip.bounds.midY - 12) / pitch)
+        }
+        for direction in [1, -1] {
+            for _ in 0..<130 {
+                let before = middleRow()
+                let offset = min(max(0, clip.bounds.minY + CGFloat(160 * direction)),
+                                 document.bounds.height - clip.bounds.height)
+                clip.scroll(to: NSPoint(x: 0, y: offset))
+                list.reflectScrolledClipView(clip)
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.025))
+                let after = middleRow()
+                check((-1...6).contains((after - before) * direction),
+                      "Scroll jumped from row \(before) to \(after)")
+                if direction == 1 ? after >= 220 : after <= 5 { break }
+            }
+            check(direction == 1 ? middleRow() >= 220 : middleRow() <= 5,
+                  "Scrolling stopped at a batch boundary")
+            if direction == 1 {
+                let center = middleRow()
+                let selected = model.filteredItems[center].id
+                model.select(selected)
+                let unrelated = NSPasteboardItem()
+                unrelated.setString("Unrelated capture", forType: .string)
+                var refreshed = false
+                let observer = model.$filteredItems.dropFirst().sink { _ in refreshed = true }
+                check(store.capture([unrelated], sourceAppName: nil) == 1, "Capture while browsing results")
+                waitUntil("The panel did not observe the capture") { refreshed }
+                waitForSearchResults()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                check(model.selectedID == selected && abs(middleRow() - center) <= 1,
+                      "A clipboard capture moved the selection or scrolled the panel")
+                observer.cancel()
+            }
+        }
+        // A retention change that removes nothing leaves the items equal, so no refresh follows.
+        let keptID = model.selectedID!
+        store.updateRetention(.threeMonths)
+        sendShortcut("f", code: 3)
+        check(store.items.contains { $0.id == keptID && $0.isStarred }, "Unchanged retention blocked Star")
+
+        // With only stars left, clearing ordinary history must also keep the result actionable.
+        store.clearHistory()
+        waitUntil("The saved result was lost") { model.filteredItems.map(\.id) == [keptID] }
+        waitForSearchResults()
+        store.clearHistory()
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        panel.choose = { model.chooseSelected(to: pasteboard) }
+        let expectedText = store.fullText(for: model.selectedItem!)!
+        sendShortcut("\r", code: 36, modifiers: [])
+        check(pasteboard.string(forType: .string) == expectedText, "Clearing an all-starred history blocked Return")
+        waitUntil("Return did not refresh the result") {
+            model.filteredItems.first?.createdAt == store.items.first?.createdAt
+        }
+        waitForSearchResults()
+        store.updateRetention(.forever)
+        sendShortcut("\u{7f}", code: 51)
+        check(!store.items.contains { $0.id == keptID }, "Unchanged retention blocked Delete")
+
+        // Recapturing the same text changes its source app while preserving its ID.
+        let copy = NSPasteboardItem()
+        copy.setString("Same text", forType: .string)
+        store.capture([copy], sourceAppName: "Original source")
+        model.updateQuery("Original source")
+        waitForSearchResults()
+        let recapturedID = store.items[0].id
+        check(model.selectedID == recapturedID, "Source search did not select the fixture")
+        store.capture([copy], sourceAppName: "Another source")
+        // Deliver Delete before SwiftUI gets its next turn to observe the changed history.
+        sendShortcut("\u{7f}", code: 51)
+        check(store.items.contains { $0.id == recapturedID }, "Delete removed a stale source-app match")
+        waitUntil("Recaptured item still matches the old source") { model.filteredItems.isEmpty }
+        panel.orderOut(nil)
         print("Pastemin panel: first render used one correctly sized window")
     }
 }

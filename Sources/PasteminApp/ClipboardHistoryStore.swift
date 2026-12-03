@@ -3,9 +3,30 @@ import CryptoKit
 import Foundation
 import ImageIO
 
-private struct ClipboardSearchCandidate: Sendable {
-    let record: ClipboardRecord
-    let externalTextURL: URL?
+/// Browsing and searching must apply the same allowance before either filter.
+struct ClipboardHistoryScope: Sendable {
+    var limit: Int?
+    var starredOnly = false
+    var taggedOnly = false
+
+    // items(history): Return the allowed records that pass both filters, in
+    // history order. A nil limit grants access to all history.
+    func items(in history: [ClipboardRecord]) -> [ClipboardRecord] {
+        var items = history
+        if let limit {
+            // Keep the three most recently starred items stable as new copies arrive.
+            let stars = history.filter(\.isStarred).sorted {
+                $0.starredAt! > $1.starredAt!
+            }.prefix(min(3, limit))
+            // Fill unused star slots with unstarred history, within the same total.
+            let recent = history.lazy.filter { !$0.isStarred }.prefix(limit - stars.count)
+            let ids = Set(stars.map(\.id) + recent.map(\.id))
+            items = history.filter { ids.contains($0.id) }
+        }
+        // Filter after the allowance so a filter cannot expose hidden items.
+        guard starredOnly || taggedOnly else { return items }
+        return items.filter { (!starredOnly || $0.isStarred) && (!taggedOnly || !$0.tagNames.isEmpty) }
+    }
 }
 
 /// Keeps complete external text off the main actor and bounds its memory use.
@@ -23,11 +44,15 @@ private actor ClipboardSearchEngine {
 
     /// Search the snapshot with one matcher and rank results by tags, stars and recency.
     func matches(
-        _ candidates: [ClipboardSearchCandidate],
+        _ records: [ClipboardRecord],
         needle: String,
-        useRegex: Bool
+        useRegex: Bool,
+        scope: ClipboardHistoryScope,
+        textURL: @Sendable (String) -> URL?
     ) throws -> [ClipboardRecord] {
+        guard !Task.isCancelled else { return [] }
         let regex = useRegex ? try NSRegularExpression(pattern: needle, options: .caseInsensitive) : nil
+        let candidates = scope.items(in: records)
         var matches: [(record: ClipboardRecord, tagRank: Int)] = []
         matches.reserveCapacity(min(candidates.count, 256))
 
@@ -37,13 +62,12 @@ private actor ClipboardSearchEngine {
             return text.localizedCaseInsensitiveContains(needle)
         }
 
-        for candidate in candidates {
+        for record in candidates {
             guard !Task.isCancelled else { return [] }
-            let record = candidate.record
             let tagRank = regex.map { regexTagRank($0, tags: record.tagNames) } ?? record.tagMatchRank(needle)
             // Only read the full payload when no metadata matches.
             if tagRank > 0 || containsMatch(record.title) || containsMatch(record.sourceAppName)
-                || containsMatch(candidate.externalTextURL.flatMap(cachedText(at:)) ?? record.text) {
+                || containsMatch(record.textFilename.flatMap(textURL).flatMap(cachedText(at:)) ?? record.text) {
                 matches.append((record, tagRank))
             }
         }
@@ -333,21 +357,15 @@ final class ClipboardHistoryStore: ObservableObject {
             || (fullText(for: record)?.localizedCaseInsensitiveContains(needle) ?? false)
     }
 
-    /// Search the supplied records, or all items, and report invalid regex syntax.
+    /// Search a snapshot of history. Filtering, matching and payload reads run on the search actor.
     func search(
         matching needle: String,
-        among records: [ClipboardRecord]? = nil,
-        useRegex: Bool = false
+        useRegex: Bool = false,
+        scope: ClipboardHistoryScope = ClipboardHistoryScope()
     ) async throws -> [ClipboardRecord] {
-        let candidates = (records ?? items).map { record in
-            ClipboardSearchCandidate(
-                record: record,
-                externalTextURL: record.textFilename.flatMap(textURL)
-            )
+        try await searchEngine.matches(items, needle: needle, useRegex: useRegex, scope: scope) {
+            self.textURL(for: $0)
         }
-        // Capture this engine so deletion can safely replace the store's cache.
-        let engine = searchEngine
-        return try await engine.matches(candidates, needle: needle, useRegex: useRegex)
     }
 
     func sourceAppIcon(for record: ClipboardRecord) -> NSImage? {
@@ -769,7 +787,7 @@ final class ClipboardHistoryStore: ObservableObject {
         return imagesURL.appendingPathComponent(filename, isDirectory: false)
     }
 
-    private func textURL(for filename: String) -> URL? {
+    nonisolated private func textURL(for filename: String) -> URL? {
         // History metadata must never escape the managed Text directory.
         guard !filename.isEmpty,
               filename != ".",
