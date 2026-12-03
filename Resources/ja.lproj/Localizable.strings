@@ -155,3 +155,7 @@
 "no_tagged_items" = "タグ付きの項目はありません";
 "tagged_items_appear_here" = "タグを付けた項目がここに表示されます。";
 "tag_item" = "この項目にタグを付ける";
+"regex" = "正規表現";
+"regex_search" = "正規表現で検索";
+"invalid_regex" = "無効な正規表現";
+"invalid_regex_hint" = "パターンを確認するか、⌘Rを押して通常のテキストとして検索してください。";

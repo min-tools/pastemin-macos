@@ -155,3 +155,7 @@
 "no_tagged_items" = "No hay elementos con etiqueta";
 "tagged_items_appear_here" = "Los elementos que etiquetes aparecerán aquí.";
 "tag_item" = "Etiquetar este elemento";
+"regex" = "Regex";
+"regex_search" = "Buscar con expresiones regulares";
+"invalid_regex" = "Expresión regular no válida";
+"invalid_regex_hint" = "Revisa la expresión o pulsa ⌘R para buscar como texto sin formato.";

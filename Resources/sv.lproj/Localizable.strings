@@ -155,3 +155,7 @@
 "no_tagged_items" = "Inga taggade objekt";
 "tagged_items_appear_here" = "Objekt som du taggar visas här.";
 "tag_item" = "Tagga det här objektet";
+"regex" = "Regex";
+"regex_search" = "Sök med reguljära uttryck";
+"invalid_regex" = "Ogiltigt reguljärt uttryck";
+"invalid_regex_hint" = "Kontrollera mönstret eller tryck på ⌘R för att söka som vanlig text.";

@@ -155,3 +155,7 @@
 "no_tagged_items" = "Žiadne položky so značkou";
 "tagged_items_appear_here" = "Tu sa zobrazia položky označené značkou.";
 "tag_item" = "Pridať štítky k tejto položke";
+"regex" = "Regex";
+"regex_search" = "Hľadať regulárnym výrazom";
+"invalid_regex" = "Neplatný regulárny výraz";
+"invalid_regex_hint" = "Skontrolujte výraz alebo stlačte ⌘R a vyhľadajte ho ako obyčajný text.";

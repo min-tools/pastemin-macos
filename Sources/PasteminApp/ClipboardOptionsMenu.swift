@@ -62,6 +62,14 @@ struct ClipboardOptionsMenuView: View {
                 selection: selection,
                 action: dismissThen(model.toggleTaggedFilter)
             )
+            OptionsActionRow(
+                row: .regex,
+                title: localized("regex_search", "Regex Search"),
+                shortcut: "⌘R",
+                isOn: model.usesRegex,
+                selection: selection,
+                action: dismissThen(model.toggleRegexSearch)
+            )
 
             OptionsDivider()
 
@@ -214,7 +222,7 @@ struct ClipboardOptionsMenuView: View {
     /// activation and adjustment actions.
     private func configureKeyboard() {
         var rows: [OptionsRow] = [
-            .starred, .tagged, .clearCurrent, .clearHistory, .retention, .menuBar
+            .starred, .tagged, .regex, .clearCurrent, .clearHistory, .retention, .menuBar
         ]
         #if !PASTEMIN_APP_STORE
         rows.append(.automaticPaste)
@@ -228,6 +236,7 @@ struct ClipboardOptionsMenuView: View {
             // Filters change the history list after the dropdown closes.
             case .starred: dismissThen(model.toggleStarredFilter)()
             case .tagged: dismissThen(model.toggleTaggedFilter)()
+            case .regex: dismissThen(model.toggleRegexSearch)()
             case .clearCurrent: dismissThen(clearCurrentClipboard)()
             case .clearHistory: dismissThen(clearHistory)()
             case .retention:
@@ -343,6 +352,7 @@ private struct OptionsActionRow: View {
     let title: String
     /// Nil for a plain action; a filter passes its item count, and zero stays hidden.
     var count: Int? = nil
+    var shortcut: String? = nil
     var isOn = false
     @ObservedObject var selection: OptionsSelectionModel
     let action: () -> Void
@@ -375,6 +385,9 @@ private struct OptionsActionRow: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                 }
+                if let shortcut {
+                    Text(shortcut).foregroundStyle(.secondary)
+                }
             }
             // Highlight the full row while keeping its label and status colors.
             .font(.system(size: 13))
@@ -390,8 +403,9 @@ private struct OptionsActionRow: View {
 
     /// The count and state VoiceOver reads for a filter row; empty for a plain action.
     private var filterDescription: String {
-        guard let count else { return "" }
-        return "\(count.formatted()), " + (isOn ? localized("on", "On") : localized("off", "Off"))
+        let state = isOn ? localized("on", "On") : localized("off", "Off")
+        if let count { return "\(count.formatted()), " + state }
+        return row == .regex ? state : ""
     }
 }
 

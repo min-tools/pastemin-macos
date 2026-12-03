@@ -155,3 +155,7 @@
 "no_tagged_items" = "Belum ada item bertag";
 "tagged_items_appear_here" = "Item yang Anda beri tag akan muncul di sini.";
 "tag_item" = "Beri tag pada item ini";
+"regex" = "Regex";
+"regex_search" = "Cari dengan ekspresi reguler";
+"invalid_regex" = "Ekspresi reguler tidak valid";
+"invalid_regex_hint" = "Periksa pola atau tekan ⌘R untuk mencari sebagai teks biasa.";

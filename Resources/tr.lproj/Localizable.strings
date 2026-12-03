@@ -155,3 +155,7 @@
 "no_tagged_items" = "Etiketli öğe yok";
 "tagged_items_appear_here" = "Etiket eklediğiniz öğeler burada görünür.";
 "tag_item" = "Bu öğeyi etiketle";
+"regex" = "Regex";
+"regex_search" = "Düzenli ifadeyle ara";
+"invalid_regex" = "Geçersiz düzenli ifade";
+"invalid_regex_hint" = "Deseni kontrol edin veya düz metin olarak aramak için ⌘R tuşlarına basın.";

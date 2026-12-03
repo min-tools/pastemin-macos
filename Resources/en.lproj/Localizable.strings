@@ -155,3 +155,7 @@
 "no_tagged_items" = "No Tagged Items";
 "tagged_items_appear_here" = "Items you tag will appear here.";
 "tag_item" = "Tag this item";
+"regex" = "Regex";
+"regex_search" = "Regex Search";
+"invalid_regex" = "Invalid regex";
+"invalid_regex_hint" = "Check the pattern or press ⌘R to search as plain text.";

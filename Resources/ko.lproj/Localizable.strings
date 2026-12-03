@@ -155,3 +155,7 @@
 "no_tagged_items" = "태그를 지정한 항목 없음";
 "tagged_items_appear_here" = "태그를 지정한 항목이 여기에 나타납니다.";
 "tag_item" = "이 항목에 태그 추가";
+"regex" = "정규식";
+"regex_search" = "정규 표현식 검색";
+"invalid_regex" = "잘못된 정규 표현식";
+"invalid_regex_hint" = "패턴을 확인하거나 ⌘R을 눌러 일반 텍스트로 검색하세요.";

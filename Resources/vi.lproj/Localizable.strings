@@ -155,3 +155,7 @@
 "no_tagged_items" = "Chưa có mục gắn thẻ";
 "tagged_items_appear_here" = "Các mục bạn gắn thẻ sẽ xuất hiện ở đây.";
 "tag_item" = "Gắn thẻ mục này";
+"regex" = "Regex";
+"regex_search" = "Tìm bằng biểu thức chính quy";
+"invalid_regex" = "Biểu thức chính quy không hợp lệ";
+"invalid_regex_hint" = "Kiểm tra biểu thức hoặc nhấn ⌘R để tìm dưới dạng văn bản thuần túy.";

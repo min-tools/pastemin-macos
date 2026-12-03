@@ -155,3 +155,7 @@
 "no_tagged_items" = "Ingen elementer med etiketter";
 "tagged_items_appear_here" = "Elementer du gir etiketter, vises her.";
 "tag_item" = "Legg til tagger på dette elementet";
+"regex" = "Regex";
+"regex_search" = "Søk med regulære uttrykk";
+"invalid_regex" = "Ugyldig regulært uttrykk";
+"invalid_regex_hint" = "Kontroller mønsteret, eller trykk på ⌘R for å søke som vanlig tekst.";

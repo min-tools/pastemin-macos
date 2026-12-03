@@ -155,3 +155,7 @@
 "no_tagged_items" = "Niciun element cu etichetă";
 "tagged_items_appear_here" = "Elementele cărora le adăugați o etichetă vor apărea aici.";
 "tag_item" = "Etichetează acest element";
+"regex" = "Regex";
+"regex_search" = "Căutare cu expresii regulate";
+"invalid_regex" = "Expresie regulată nevalidă";
+"invalid_regex_hint" = "Verificați expresia sau apăsați ⌘R pentru a căuta ca text simplu.";

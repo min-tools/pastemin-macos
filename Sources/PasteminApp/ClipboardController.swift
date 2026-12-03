@@ -282,6 +282,7 @@ final class ClipboardController: NSObject {
         panel.deleteSelection = { [weak viewModel] in viewModel?.deleteSelected() }
         panel.toggleStarSelection = history.toggleSelectedStar
         panel.editTagsSelection = history.editSelectedTags
+        panel.toggleRegexSearch = { [weak viewModel] in viewModel?.toggleRegexSearch() }
         panel.pointerDidMove = { [weak viewModel] in viewModel?.enablePointerSelection() }
         panel.didDismiss = { [weak viewModel] in
             // Clear hidden search state after the panel has left the screen.

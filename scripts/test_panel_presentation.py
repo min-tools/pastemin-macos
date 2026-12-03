@@ -144,16 +144,17 @@ enum PanelPresentationTest {
         let panel = ClipboardPanel(rootView: history)
         panel.toggleStarSelection = history.toggleSelectedStar
         panel.editTagsSelection = history.editSelectedTags
+        panel.toggleRegexSearch = model.toggleRegexSearch
 
-        // sendShortcut(key, code, [repeated = false]): Send a Command shortcut
-        // with the required characters and hardware key code to the fixture
-        // panel.
-        func sendShortcut(_ key: String, code: UInt16, repeated: Bool = false) {
+        // The focused editor test uses application routing. Modal fixtures target
+        // the panel directly while AppKit restores its key window between dialogs.
+        func sendShortcut(_ key: String, code: UInt16, repeated: Bool = false, throughApp: Bool = false) {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                 timestamp: 0, windowNumber: panel.windowNumber, context: nil,
                 characters: key, charactersIgnoringModifiers: key,
                 isARepeat: repeated, keyCode: code)!
-            panel.sendEvent(event)
+            if throughApp { application.sendEvent(event) }
+            else { panel.sendEvent(event) }
         }
 
         func findHostingView(in view: NSView) -> NSView? {
@@ -223,6 +224,40 @@ enum PanelPresentationTest {
             "A second window is visible after the first presentation"
         )
         check(panel.childWindows?.isEmpty ?? true, "The panel gained a child window during presentation")
+
+        // Allow queued UI actions and debounced searches to finish on a busy Mac.
+        func waitUntil(_ message: String, _ condition: () -> Bool) {
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while !condition() && Date() < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+            check(condition(), message)
+        }
+        func waitForSearchResults() {
+            var finished = false
+            Task { @MainActor in
+                await model.waitForSearchCompletion()
+                finished = true
+            }
+            waitUntil("Search did not finish") { finished }
+        }
+        // Switch both ways with a selection inside the actual search editor.
+        let query = "FIXTURE [23]$"
+        let range = NSRange(location: 3, length: 2)
+        editor?.insertText(query, replacementRange: NSRange(location: 0, length: 0))
+        editor?.setSelectedRange(range)
+        waitForSearchResults()
+        check(!model.usesRegex && model.filteredItems.isEmpty, "Search starts in literal mode")
+        sendShortcut("r", code: 15, throughApp: true)
+        sendShortcut("r", code: 15, repeated: true, throughApp: true)
+        waitForSearchResults()
+        check(model.usesRegex && model.filteredItems.count == 2, "Command-R searches by regex")
+        check(panel.firstResponder === editor && editor?.selectedRange() == range && editor?.string == query,
+              "Toggling regex disturbed the editor")
+        sendShortcut("r", code: 15, throughApp: true)
+        waitForSearchResults()
+        check(!model.usesRegex && model.filteredItems.isEmpty, "Command-R restores literal results")
+        model.resetSearch()
 
         // The saved-items filter must update the real panel without taking search focus.
         model.toggleStarredFilter()
@@ -326,7 +361,7 @@ enum PanelPresentationTest {
         )
         check(dropdown.frame.maxY < panel.frame.maxY, "Options dropdown does not hang below the header")
         check(dropdownSelection.rows.first == .starred, "Options rows were not registered")
-        check(Array(dropdownSelection.rows.prefix(3)) == [.starred, .tagged, .clearCurrent],
+        check(Array(dropdownSelection.rows.prefix(4)) == [.starred, .tagged, .regex, .clearCurrent],
               "Filter rows do not lead the dropdown")
         check(dropdownSelection.rows.last == .privacy, "Options rows end with the privacy footer")
         check(
@@ -349,6 +384,32 @@ enum PanelPresentationTest {
         check(!dropdown.isVisible, "Options dropdown stayed visible after dismiss")
         check(dropdownSelection.selection == nil, "Dismiss did not clear the selection")
         check(panel.childWindows?.isEmpty ?? true, "Options dropdown remained a child window")
+
+        // Use the real options button and let the selected menu action dismiss its window.
+        editor?.insertText(query, replacementRange: NSRange(location: 0, length: 0))
+        editor?.setSelectedRange(range)
+        optionsButton.performClick(nil)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        guard let menu = panel.childWindows?.first as? ClipboardOptionsPanel else {
+            fatalError("Options button did not open the menu")
+        }
+        func menuKey(_ window: NSWindow, _ key: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) {
+            window.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)!)
+        }
+        for _ in 0..<3 { menuKey(menu, "\u{f701}", 125) }
+        menuKey(menu, "\r", 36)
+        waitUntil("Regex menu action did not enable regex and dismiss") {
+            model.usesRegex && !menu.isVisible
+        }
+        check(panel.firstResponder === editor && editor?.selectedRange() == range && editor?.string == query,
+              "Regex menu action disturbed the editor")
+        optionsButton.performClick(nil)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        guard let reopened = panel.childWindows?.first as? ClipboardOptionsPanel else { fatalError("Menu did not reopen") }
+        menuKey(reopened, "r", 15, .command)
+        waitUntil("Command-R did not work inside options") { !model.usesRegex && !reopened.isVisible }
         panel.orderOut(nil)
         samplingTimer.invalidate()
         print("Pastemin panel: first render used one correctly sized window")

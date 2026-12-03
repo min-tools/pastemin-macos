@@ -155,3 +155,7 @@
 "no_tagged_items" = "Žádné položky se štítkem";
 "tagged_items_appear_here" = "Zde se zobrazí položky označené štítkem.";
 "tag_item" = "Přidat štítky k této položce";
+"regex" = "Regex";
+"regex_search" = "Hledání regulárním výrazem";
+"invalid_regex" = "Neplatný regulární výraz";
+"invalid_regex_hint" = "Zkontrolujte výraz nebo stiskněte ⌘R pro hledání prostého textu.";

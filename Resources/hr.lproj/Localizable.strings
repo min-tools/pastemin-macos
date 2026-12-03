@@ -155,3 +155,7 @@
 "no_tagged_items" = "Nema stavki s oznakom";
 "tagged_items_appear_here" = "Stavke kojima dodate oznaku pojavit će se ovdje.";
 "tag_item" = "Dodaj oznake ovoj stavci";
+"regex" = "Regex";
+"regex_search" = "Pretraživanje regularnim izrazom";
+"invalid_regex" = "Neispravan regularni izraz";
+"invalid_regex_hint" = "Provjerite izraz ili pritisnite ⌘R za pretraživanje kao običan tekst.";

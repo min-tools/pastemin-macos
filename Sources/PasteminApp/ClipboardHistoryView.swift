@@ -165,11 +165,27 @@ private struct PanelIconButtonStyle: ButtonStyle {
     }
 }
 
-/// Shows an active filter and lets the user remove it independently.
-private struct FilterChip: View {
-    static let height: CGFloat = 24
+/// Draws the regex dot and asterisk on a 24-unit grid.
+private struct RegexIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        var asterisk = Path()
+        asterisk.move(to: CGPoint(x: 15, y: 4))
+        asterisk.addLine(to: CGPoint(x: 15, y: 16))
+        asterisk.move(to: CGPoint(x: 9.8, y: 7))
+        asterisk.addLine(to: CGPoint(x: 20.2, y: 13))
+        asterisk.move(to: CGPoint(x: 9.8, y: 13))
+        asterisk.addLine(to: CGPoint(x: 20.2, y: 7))
 
-    let symbol: String
+        var icon = asterisk.strokedPath(StrokeStyle(lineWidth: 2.8, lineCap: .round))
+        icon.addEllipse(in: CGRect(x: 2.8, y: 15.8, width: 4.4, height: 4.4))
+        return icon.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
+            .scaledBy(x: rect.width / 24, y: rect.height / 24))
+    }
+}
+
+/// Shows an active filter and lets the user remove it independently.
+private struct FilterChip<Icon: View>: View {
+    let icon: Icon
     let title: String
     /// The filter's full name, for VoiceOver.
     let name: String
@@ -178,7 +194,7 @@ private struct FilterChip: View {
     var body: some View {
         Button(action: remove) {
             HStack(spacing: 5) {
-                Image(systemName: symbol)
+                icon
                     .font(.system(size: 11, weight: .medium))
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
@@ -202,15 +218,17 @@ private struct FilterChip: View {
 
 /// Gives active filters an accent capsule with icon-style interaction feedback.
 private struct FilterChipButtonStyle: ButtonStyle {
+    private let height: CGFloat = 24
+
     /// makeBody(configuration:) pads the required label inside the capsule.
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.horizontal, 10)
-            .frame(height: FilterChip.height)
+            .frame(height: height)
             .background(PanelIconBackdrop(
                 isActive: true,
                 isPressed: configuration.isPressed,
-                cornerRadius: FilterChip.height / 2
+                cornerRadius: height / 2
             ))
             .contentShape(Capsule())
     }
@@ -240,7 +258,14 @@ struct ClipboardHistoryView: View {
                 storageErrorBanner(storageError)
                 Divider().opacity(0.65)
             }
-            if store.items.isEmpty && !model.showsStarredOnly && !model.showsTaggedOnly {
+            if model.hasInvalidRegex {
+                ContentUnavailableView {
+                    Label(localized("invalid_regex", "Invalid regex"), systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(localized("invalid_regex_hint", "Check the pattern or press ⌘R to search as plain text."))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if store.items.isEmpty && !model.showsStarredOnly && !model.showsTaggedOnly {
                 // With no filters or stored items, explain how history begins.
                 emptyState
             } else if model.filteredItems.isEmpty {
@@ -277,14 +302,21 @@ struct ClipboardHistoryView: View {
             )
             .frame(height: 32)
 
-            // Each chip removes only its own filter, preserving the other
-            // filter and the query.
+            // Each chip clears its own setting and preserves the search text.
             HStack(spacing: 8) {
+                if model.usesRegex {
+                    FilterChip(
+                        icon: RegexIcon().frame(width: 15, height: 15),
+                        title: localized("regex", "Regex"),
+                        name: localized("regex_search", "Regex Search"),
+                        remove: model.toggleRegexSearch
+                    )
+                }
                 // Indicate saved-only results independently of tagged-only
                 // results.
                 if model.showsStarredOnly {
                     FilterChip(
-                        symbol: "star.fill",
+                        icon: Image(systemName: "star.fill"),
                         title: localized("starred", "Starred"),
                         name: localized("starred_items", "Starred Items"),
                         remove: model.toggleStarredFilter
@@ -293,7 +325,7 @@ struct ClipboardHistoryView: View {
                 // Both chips remain visible when the filters are combined.
                 if model.showsTaggedOnly {
                     FilterChip(
-                        symbol: "tag.fill",
+                        icon: Image(systemName: "tag.fill"),
                         title: localized("tagged", "Tagged"),
                         name: localized("tagged_items", "Tagged Items"),
                         remove: model.toggleTaggedFilter

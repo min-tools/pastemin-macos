@@ -121,8 +121,19 @@ enum StorageTest {
         check(store.items[0].isTextPreviewTruncated, "Mark a limited text preview")
         let fullLargeText = store.fullText(for: store.items[0])
         check(fullLargeText!.utf8.count > store.items[0].previewText.utf8.count, "Keep text beyond preview")
-        let externalMatches = await store.search(matching: deepSearchNeedle)
+        let externalMatches = try await store.search(matching: deepSearchNeedle)
         check(externalMatches.first?.id == store.items[0].id, "Search complete external text")
+        let fullTextRegex = try await store.search(matching: "🙂ONLY-after-.+?-boundary", useRegex: true)
+        check(fullTextRegex.first?.id == store.items[0].id, "Regex finds text beyond the UTF-8 preview")
+        let appRegex = try await store.search(matching: "^fix[t]ure$", useRegex: true)
+        check(appRegex.contains { $0.id == store.items[0].id }, "Regex searches the source app name")
+        // Replacing a slow pattern must free the search engine for the next query.
+        let pending = Task { try await store.search(matching: "^(🙂+)+(?=x)", useRegex: true) }
+        try await Task.sleep(nanoseconds: 80_000_000)
+        pending.cancel()
+        _ = try await pending.value
+        let nextMatches = try await store.search(matching: deepSearchNeedle)
+        check(nextMatches.first?.id == store.items[0].id, "Literal search works after cancelling a regex")
         let textURL = textItemsURL.appendingPathComponent(store.items[0].textFilename!)
         let textPermissions = try permissions(of: textURL)
         let historyData = try Data(contentsOf: historyURL)

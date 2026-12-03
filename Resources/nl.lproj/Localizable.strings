@@ -155,3 +155,7 @@
 "no_tagged_items" = "Geen items met tags";
 "tagged_items_appear_here" = "Items die je een tag geeft, verschijnen hier.";
 "tag_item" = "Geef dit item tags";
+"regex" = "Regex";
+"regex_search" = "Zoeken met reguliere expressies";
+"invalid_regex" = "Ongeldige reguliere expressie";
+"invalid_regex_hint" = "Controleer het patroon of druk op ⌘R om als gewone tekst te zoeken.";

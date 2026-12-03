@@ -155,3 +155,7 @@
 "no_tagged_items" = "Nincsenek címkézett elemek";
 "tagged_items_appear_here" = "A címkével ellátott elemek itt jelennek meg.";
 "tag_item" = "Elem címkézése";
+"regex" = "Regex";
+"regex_search" = "Keresés reguláris kifejezéssel";
+"invalid_regex" = "Érvénytelen reguláris kifejezés";
+"invalid_regex_hint" = "Ellenőrizze a kifejezést, vagy nyomja meg a ⌘R billentyűkombinációt az egyszerű szöveges kereséshez.";

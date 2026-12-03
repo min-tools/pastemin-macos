@@ -155,3 +155,7 @@
 "no_tagged_items" = "Ei tunnisteella merkittyjä kohteita";
 "tagged_items_appear_here" = "Tunnisteella merkitsemäsi kohteet näkyvät tässä.";
 "tag_item" = "Lisää tunnisteita tähän kohteeseen";
+"regex" = "Regex";
+"regex_search" = "Haku säännöllisellä lausekkeella";
+"invalid_regex" = "Virheellinen säännöllinen lauseke";
+"invalid_regex_hint" = "Tarkista lauseke tai hae tavallisena tekstinä painamalla ⌘R.";

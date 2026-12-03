@@ -9,6 +9,7 @@ final class ClipboardPanel: NSPanel {
     var deleteSelection: (() -> Void)?
     var toggleStarSelection: (() -> Void)?
     var editTagsSelection: (() -> Void)?
+    var toggleRegexSearch: (() -> Void)?
     var pointerDidMove: (() -> Void)?
     var didDismiss: (() -> Void)?
 
@@ -103,6 +104,9 @@ final class ClipboardPanel: NSPanel {
                 case "t":
                     // Open one modal editor per key press.
                     if !event.isARepeat { editTagsSelection?() }
+                    return
+                case "r":
+                    if !event.isARepeat { toggleRegexSearch?() }
                     return
                 default: break
                 }

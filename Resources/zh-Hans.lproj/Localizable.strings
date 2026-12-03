@@ -155,3 +155,7 @@
 "no_tagged_items" = "没有带标签的项目";
 "tagged_items_appear_here" = "你添加标签的项目将显示在这里。";
 "tag_item" = "为此项目添加标签";
+"regex" = "正则";
+"regex_search" = "正则表达式搜索";
+"invalid_regex" = "无效的正则表达式";
+"invalid_regex_hint" = "请检查表达式，或按 ⌘R 以纯文本方式搜索。";

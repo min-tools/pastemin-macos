@@ -155,3 +155,7 @@
 "no_tagged_items" = "Keine Einträge mit Tags";
 "tagged_items_appear_here" = "Einträge mit Tags erscheinen hier.";
 "tag_item" = "Diesen Eintrag mit Tags versehen";
+"regex" = "Regex";
+"regex_search" = "Suche mit regulären Ausdrücken";
+"invalid_regex" = "Ungültiger regulärer Ausdruck";
+"invalid_regex_hint" = "Prüfe den Ausdruck oder drücke ⌘R, um nach Klartext zu suchen.";

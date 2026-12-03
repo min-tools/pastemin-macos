@@ -74,6 +74,7 @@ The search field is ready as soon as Pastemin opens. Results update while you ty
 | --- | --- |
 | Open Pastemin | **⌃⌥C** by default |
 | Search | Start typing |
+| Toggle Regex Search | **⌘R** |
 | Move through results | **↑** and **↓** |
 | Restore the selected item | **Return** |
 | Delete the selected item | **⌘Delete** |
@@ -83,6 +84,8 @@ The search field is ready as soon as Pastemin opens. Results update while you ty
 | Open options | **⌘,** |
 
 Large text and image payloads load only when needed, so a long history does not have to enter memory at launch. The list renders in batches as you scroll.
+
+Search treats your text literally by default. Press **⌘R** to use the same text as a case-insensitive regular expression. For example, `invoice-\d+` finds `Invoice-42`. Turn regex off with the **Regex** chip or **⌘R** to search the same text literally again.
 
 ## Starred items and tags
 

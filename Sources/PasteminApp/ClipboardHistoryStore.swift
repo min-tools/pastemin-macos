@@ -21,42 +21,59 @@ private actor ClipboardSearchEngine {
     private var evictionIndex = 0
     private var cachedByteCount = 0
 
-    /// matches(candidates, needle): Search the required snapshot and query,
-    /// returning matches ranked by tags, stars, then recency.
+    /// Search the snapshot with one matcher and rank results by tags, stars and recency.
     func matches(
         _ candidates: [ClipboardSearchCandidate],
-        needle: String
-    ) -> [ClipboardRecord] {
-        var matches: [ClipboardRecord] = []
+        needle: String,
+        useRegex: Bool
+    ) throws -> [ClipboardRecord] {
+        let regex = useRegex ? try NSRegularExpression(pattern: needle, options: .caseInsensitive) : nil
+        var matches: [(record: ClipboardRecord, tagRank: Int)] = []
         matches.reserveCapacity(min(candidates.count, 256))
+
+        func containsMatch(_ text: String?) -> Bool {
+            guard let text else { return false }
+            if let regex { return firstMatch(of: regex, in: text) != nil }
+            return text.localizedCaseInsensitiveContains(needle)
+        }
 
         for candidate in candidates {
             guard !Task.isCancelled else { return [] }
             let record = candidate.record
-            // Metadata matches avoid loading an external text payload.
-            if record.tagMatchRank(needle) > 0
-                || record.title.localizedCaseInsensitiveContains(needle)
-                || (record.sourceAppName?.localizedCaseInsensitiveContains(needle) ?? false) {
-                matches.append(record)
-                continue
-            }
-
-            let text = candidate.externalTextURL.flatMap(cachedText(at:)) ?? record.text
-            // Full-text matching covers records that metadata cannot identify.
-            if text?.localizedCaseInsensitiveContains(needle) == true {
-                matches.append(record)
+            let tagRank = regex.map { regexTagRank($0, tags: record.tagNames) } ?? record.tagMatchRank(needle)
+            // Only read the full payload when no metadata matches.
+            if tagRank > 0 || containsMatch(record.title) || containsMatch(record.sourceAppName)
+                || containsMatch(candidate.externalTextURL.flatMap(cachedText(at:)) ?? record.text) {
+                matches.append((record, tagRank))
             }
         }
-        // Rank tags first, then stars, with recent items breaking equal matches.
         return matches.sorted { first, second in
-            let firstRank = first.tagMatchRank(needle)
-            let secondRank = second.tagMatchRank(needle)
-            // Exact tags outrank partial tags, which outrank content matches.
-            if firstRank != secondRank { return firstRank > secondRank }
-            // Stars break ties only within the same tag rank.
-            if first.isStarred != second.isStarred { return first.isStarred }
-            return first.createdAt > second.createdAt
+            if first.tagRank != second.tagRank { return first.tagRank > second.tagRank }
+            if first.record.isStarred != second.record.isStarred { return first.record.isStarred }
+            return first.record.createdAt > second.record.createdAt
+        }.map(\.record)
+    }
+
+    /// A pattern matching the entire tag ranks above a match within a tag.
+    private func regexTagRank(_ regex: NSRegularExpression, tags: [String]) -> Int {
+        var rank = 0
+        for tag in tags {
+            guard let range = firstMatch(of: regex, in: tag) else { continue }
+            if range.length == tag.utf16.count { return 2 }
+            rank = 1
         }
+        return rank
+    }
+
+    /// Stop an obsolete search even if a pattern is still matching one long item.
+    private func firstMatch(of regex: NSRegularExpression, in text: String) -> NSRange? {
+        var range: NSRange?
+        regex.enumerateMatches(in: text, options: .reportProgress, range: NSRange(text.startIndex..., in: text)) {
+            match, _, stop in
+            if let match { range = match.range }
+            if match != nil || Task.isCancelled { stop.pointee = true }
+        }
+        return range
     }
 
     /// cachedText(at:) reads the required managed file and caches valid UTF-8.
@@ -316,12 +333,12 @@ final class ClipboardHistoryStore: ObservableObject {
             || (fullText(for: record)?.localizedCaseInsensitiveContains(needle) ?? false)
     }
 
-    /// search(matching:,[among:]) finds the required needle in optional
-    /// records; omitting records searches all items.
+    /// Search the supplied records, or all items, and report invalid regex syntax.
     func search(
         matching needle: String,
-        among records: [ClipboardRecord]? = nil
-    ) async -> [ClipboardRecord] {
+        among records: [ClipboardRecord]? = nil,
+        useRegex: Bool = false
+    ) async throws -> [ClipboardRecord] {
         let candidates = (records ?? items).map { record in
             ClipboardSearchCandidate(
                 record: record,
@@ -330,7 +347,7 @@ final class ClipboardHistoryStore: ObservableObject {
         }
         // Capture this engine so deletion can safely replace the store's cache.
         let engine = searchEngine
-        return await engine.matches(candidates, needle: needle)
+        return try await engine.matches(candidates, needle: needle, useRegex: useRegex)
     }
 
     func sourceAppIcon(for record: ClipboardRecord) -> NSImage? {

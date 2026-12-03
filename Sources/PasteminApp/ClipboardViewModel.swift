@@ -12,6 +12,8 @@ final class ClipboardViewModel: ObservableObject {
     @Published private(set) var filteredItems: [ClipboardRecord]
     @Published private(set) var showsStarredOnly = false
     @Published private(set) var showsTaggedOnly = false
+    @Published private(set) var usesRegex = false
+    @Published private(set) var hasInvalidRegex = false
 
     let store: ClipboardHistoryStore
     var onChoose: (() -> Void)?
@@ -55,7 +57,8 @@ final class ClipboardViewModel: ObservableObject {
 
     /// updateQuery(_:) stores the required text and schedules its search.
     func updateQuery(_ newValue: String) {
-        guard query != newValue else { return }
+        // Regex distinguishes composed accents from their combining sequences.
+        guard !query.utf8.elementsEqual(newValue.utf8) else { return }
         query = newValue
         queryDidChange()
     }
@@ -85,7 +88,7 @@ final class ClipboardViewModel: ObservableObject {
                   !Task.isCancelled,
                   self.searchGeneration == requestedSearchGeneration,
                   self.normalizedQuery == needle else { return }
-            let matches = await self.store.search(matching: needle, among: candidates)
+            let result = try? await self.store.search(matching: needle, among: candidates, useRegex: self.usesRegex)
             guard !Task.isCancelled,
                   self.searchGeneration == requestedSearchGeneration,
                   self.normalizedQuery == needle else { return }
@@ -94,6 +97,8 @@ final class ClipboardViewModel: ObservableObject {
                 self.queryDidChange()
                 return
             }
+            let matches = result ?? []
+            self.hasInvalidRegex = result == nil
             self.completedSearchNeedle = needle
             self.completedSearchItems = matches
             self.filteredItems = matches
@@ -160,6 +165,13 @@ final class ClipboardViewModel: ObservableObject {
     func toggleTaggedFilter() {
         showsTaggedOnly.toggle()
         filtersDidChange()
+    }
+
+    /// Reinterpret the existing text without replacing it or moving the caret.
+    func toggleRegexSearch() {
+        usesRegex.toggle()
+        clearCompletedSearch()
+        queryDidChange()
     }
 
     // filtersDidChange(): Reset results to allowed items under both filters,
@@ -310,17 +322,19 @@ final class ClipboardViewModel: ObservableObject {
     }
 
     private var normalizedQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
+        usesRegex ? query : query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// True when visible results match the current normalized query.
     private var searchResultsAreCurrent: Bool {
-        normalizedQuery.isEmpty || completedSearchNeedle == normalizedQuery
+        let needle = normalizedQuery
+        return needle.isEmpty || completedSearchNeedle?.utf8.elementsEqual(needle.utf8) == true
     }
 
     /// searchCandidates(for:) narrows a required query from compatible results.
     private func searchCandidates(for needle: String) -> [ClipboardRecord] {
-        guard let completedSearchNeedle,
+        // Appending to a regex can introduce alternatives and additional matches.
+        guard !usesRegex, let completedSearchNeedle,
               needle.hasPrefix(completedSearchNeedle),
               let completedSearchItems else { return accessibleItems }
         // Extending a completed query can only narrow its matches.
@@ -329,6 +343,7 @@ final class ClipboardViewModel: ObservableObject {
 
     /// clearCompletedSearch() invalidates the completed query and its results.
     private func clearCompletedSearch() {
+        hasInvalidRegex = false
         completedSearchNeedle = nil
         completedSearchItems = nil
     }

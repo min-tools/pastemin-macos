@@ -10,6 +10,7 @@ extension Notification.Name {
 enum OptionsRow: Hashable {
     case starred
     case tagged
+    case regex
     case clearCurrent
     case clearHistory
     case retention
@@ -132,6 +133,10 @@ final class ClipboardOptionsPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "r" {
+                if !event.isARepeat { selection.activate(.regex) }
+                return
+            }
             switch event.keyCode {
             case 126: selection.moveSelection(by: -1); return
             case 125: selection.moveSelection(by: 1); return

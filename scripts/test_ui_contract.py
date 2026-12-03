@@ -75,7 +75,7 @@ assert 'private let pageSize = 50' in view_model
 assert 'private let searchDebounceNanoseconds: UInt64 = 35_000_000' in view_model
 assert 'private var itemLimit: Int?' in view_model
 assert 'func updateItemLimit(_ newValue: Int?)' in view_model
-assert 'search(matching: needle, among: candidates)' in view_model
+assert 'search(matching: needle, among: candidates, useRegex: self.usesRegex)' in view_model
 assert 'private(set) var query = ""' in view_model
 assert 'func updateQuery(_ newValue: String)' in view_model
 assert '.onChange(of: model.query)' not in view
@@ -98,6 +98,7 @@ assert 'row: .starred' in options and 'row: .tagged' in options
 assert 'action: dismissThen(model.toggleStarredFilter)' in options
 assert 'action: dismissThen(model.toggleTaggedFilter)' in options
 assert 'remove: model.toggleStarredFilter' in view and 'remove: model.toggleTaggedFilter' in view
+assert 'remove: model.toggleRegexSearch' in view
 assert 'Menu {' not in view and 'selectTag' not in view_model
 assert '(!showsTaggedOnly || !item.tagNames.isEmpty)' in view_model
 # Metadata edits retain their original target, and clearing makes stars opt-in.

@@ -155,3 +155,7 @@
 "no_tagged_items" = "沒有帶標籤的項目";
 "tagged_items_appear_here" = "你加上標籤的項目會顯示在這裡。";
 "tag_item" = "為此項目加入標籤";
+"regex" = "正規表示式";
+"regex_search" = "正規表示式搜尋";
+"invalid_regex" = "無效的正規表示式";
+"invalid_regex_hint" = "請檢查表示式，或按 ⌘R 以純文字搜尋。";
