@@ -35,6 +35,7 @@ enum RenderHero {
     }
 
     static let overview = Scene(query: "", selectedTitle: "Project brief")
+    static let readmeOverview = Scene(query: "", selectedTitle: "Project brief", regex: true)
     static let regexOverview = Scene(query: "", selectedTitle: "Release checklist", regex: true)
     static let search = Scene(query: "release", selectedTitle: "Release checklist")
     static let imagePreview = Scene(query: "", selectedTitle: localized("image", "Image"))
@@ -113,11 +114,12 @@ enum RenderHero {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
 
-        // README heroes and their 900-pixel GitHub profile copies show the overview scene.
+        // README heroes and their 900-pixel GitHub profile copies show the overview scene with
+        // regex search on.
         for dark in [false, true] {
             let suffix = dark ? "dark" : "light"
             guard readme != nil || profile != nil else { break }
-            let canvas = renderer.readmeImage(scene: overview, dark: dark)
+            let canvas = renderer.readmeImage(scene: readmeOverview, dark: dark)
             if let readme {
                 write(renderer.png(canvas), to: readme.appendingPathComponent("hero-\(suffix).png"))
             }
