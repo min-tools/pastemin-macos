@@ -17,10 +17,12 @@ enum RenderHero {
     static let panelCornerRadius: CGFloat = 27
     static let scale: CGFloat = 2
 
-    /// One captured state of the panel: a search query and the item shown in the preview pane.
+    /// One captured state of the panel: a search query, the item shown in the preview pane, and
+    /// whether regex search is on, which adds its chip to the header.
     struct Scene {
         let query: String
         let selectedTitle: String
+        var regex = false
     }
 
     /// A Mac App Store screenshot: one scene in one appearance, with its headline and subtitle.
@@ -33,13 +35,14 @@ enum RenderHero {
     }
 
     static let overview = Scene(query: "", selectedTitle: "Project brief")
+    static let regexOverview = Scene(query: "", selectedTitle: "Release checklist", regex: true)
     static let search = Scene(query: "release", selectedTitle: "Release checklist")
     static let imagePreview = Scene(query: "", selectedTitle: localized("image", "Image"))
 
     // The App Store set, in listing order: what the app is, search, images, and privacy.
     static let screenshots = [
         Screenshot(
-            file: "pastemin-1-overview-light.png", scene: overview, dark: false,
+            file: "pastemin-1-overview-light.png", scene: regexOverview, dark: false,
             headline: "Your clipboard, ready when you need it.",
             subtitle: "Everything you copy, searchable in one place."
         ),
@@ -459,10 +462,13 @@ final class PanelRenderer {
         return Capture(content: content, caret: caret)
     }
 
-    // apply(scene): Reset the search, run the scene's query to completion, and select its item.
+    // apply(scene): Reset the search, set regex mode, run the scene's query to completion, and
+    // select its item.
     private func apply(_ scene: RenderHero.Scene) {
         let model = fixture.model
         model.resetSearch()
+        // The model is shared between captures, so each scene sets the mode it needs.
+        if model.usesRegex != scene.regex { model.toggleRegexSearch() }
         if !scene.query.isEmpty {
             model.updateQuery(scene.query)
             // The search runs on an actor after a short debounce; wait for the narrowed list.
