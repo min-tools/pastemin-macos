@@ -235,6 +235,7 @@ private struct FilterChipButtonStyle: ButtonStyle {
 }
 
 struct ClipboardHistoryView: View {
+    @Environment(\.pixelLength) private var pixelLength
     @ObservedObject var model: ClipboardViewModel
     @ObservedObject var store: ClipboardHistoryStore
     @ObservedObject var preferences: ClipboardPreferences
@@ -316,7 +317,9 @@ struct ClipboardHistoryView: View {
                 // results.
                 if model.showsStarredOnly {
                     FilterChip(
-                        icon: Image(systemName: "star.fill"),
+                        // A layout offset rounds away this half-pixel adjustment.
+                        icon: Image(systemName: "star.fill")
+                            .transformEffect(CGAffineTransform(translationX: 0, y: -pixelLength / 2)),
                         title: localized("starred", "Starred"),
                         name: localized("starred_items", "Starred Items"),
                         remove: model.toggleStarredFilter
